@@ -10,7 +10,13 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-const MaxLength = 128
+const (
+	MaxLength   = 128
+	memoryKiB   = 19 * 1024
+	iterations  = 2
+	parallelism = 1
+	keyLength   = 32
+)
 
 func Hash(password string) (string, error) {
 	if utf8.RuneCountInString(password) > MaxLength {
@@ -24,9 +30,9 @@ func Hash(password string) (string, error) {
 
 	return encodeArgon2idHash(argon2idHash{
 		version:     argon2.Version,
-		memoryKiB:   19 * 1024,
-		iterations:  2,
-		parallelism: 1,
+		memoryKiB:   memoryKiB,
+		iterations:  iterations,
+		parallelism: parallelism,
 		salt:        salt,
 		derivedKey:  derivedKey,
 	}), nil
@@ -59,6 +65,19 @@ func Verify(password, encodedHash string) bool {
 	return subtle.ConstantTimeCompare(candidateHash, parsedHash.derivedKey) == 1
 }
 
-func NeedsRehash(string) bool {
-	return false
+func NeedsRehash(encodedHash string) bool {
+	if _, ok := decodeLegacyHash(encodedHash); ok {
+		return true
+	}
+
+	parsedHash, ok := parseArgon2idHash(encodedHash)
+	if !ok {
+		return false
+	}
+
+	return parsedHash.memoryKiB != memoryKiB ||
+		parsedHash.iterations != iterations ||
+		parsedHash.parallelism != parallelism ||
+		parsedHash.version != argon2.Version ||
+		len(parsedHash.derivedKey) != keyLength
 }
